@@ -30,5 +30,6 @@ Open `http://127.0.0.1:3000` for the Landing Page, `http://127.0.0.1:3000/studio
 ## Remaining Human-Only Actions Before Defense
 - [ ] Configure GitHub **Settings -> Environments -> `production`** with **Required reviewers**, and add teammates under **Collaborators**.
 - [ ] Register `.kz` domain, configure cloud credentials (`AWS_ROLE_ARN` for OIDC), run `terraform apply` + Helm deploy, and capture SSL Labs + Grafana screenshots.
-- [ ] Complete **15 real Mom Test interviews** (`docs/product/cusdev-log.md`, `#4`), onboard **20 external users**, and run the 1K–100K k6 cloud suite (`docs/load-testing/REPORT.md`) + live Chaos Game Day.
-- [ ] Export `presentation/final_presentation.pdf` and submit the `.txt` repo link to Moodle before **23:59**.
+- [ ] Complete **15 real Mom Test interviews** (`docs/product/cusdev-log.md`), onboard **20 external users**, and run the 1K–100K k6 cloud suite (`docs/load-testing/REPORT.md`) + live Chaos Game Day.
+- [x] Export `presentation/final_presentation.pdf` (structured for Part A 7-minute defense).
+- [ ] Upload a `.txt` file containing `https://github.com/LetoxBekdauletCrack/qazlink` to Moodle before **23:59**.
