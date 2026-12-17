@@ -1,0 +1,85 @@
+{
+  "uid": "qazlink-overview",
+  "title": "QazLink RED & Business Overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "Prometheus" },
+        "query": "label_values(qazlink_http_requests_total, environment)",
+        "refresh": 1,
+        "includeAll": true,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "version",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "Prometheus" },
+        "query": "label_values(qazlink_http_requests_total{environment=~\"$environment\"}, version)",
+        "refresh": 1,
+        "includeAll": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Request Rate (RPS) by Route",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (route, status) (rate(qazlink_http_requests_total{environment=~\"$environment\",version=~\"$version\"}[1m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP p95 Latency (seconds)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(qazlink_http_request_duration_seconds_bucket{environment=~\"$environment\",version=~\"$version\"}[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Tracked Link Clicks by UTM Source",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (utm_source) (rate(qazlink_link_clicks_total{environment=~\"$environment\",version=~\"$version\"}[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Payments by Provider & Status",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (provider, status) (increase(qazlink_payments_total{environment=~\"$environment\",version=~\"$version\"}[1h]))"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Creator Leads Captured",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (channel) (increase(qazlink_leads_total{environment=~\"$environment\",version=~\"$version\"}[1h]))"
+        }
+      ]
+    }
+  ]
+}

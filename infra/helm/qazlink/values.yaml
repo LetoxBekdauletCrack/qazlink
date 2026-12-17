@@ -1,0 +1,39 @@
+replicaCount: 2
+environment: production
+appVersion: "0.2.0"
+
+image:
+  repository: ghcr.io/letoxbekdauletcrack/qazlink
+  tag: prod-latest
+  pullPolicy: IfNotPresent
+
+service:
+  port: 80
+  targetPort: 3000
+
+ingress:
+  enabled: true
+  className: nginx
+  host: qazlink.kz
+  apiHost: api.qazlink.kz
+  tlsSecretName: qazlink-tls
+  rateLimitRps: 200
+
+otel:
+  endpoint: http://otel-collector.observability.svc.cluster.local:4318
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+hpa:
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+pdb:
+  minAvailable: 1

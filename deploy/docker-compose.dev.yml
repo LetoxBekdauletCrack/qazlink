@@ -1,0 +1,37 @@
+services:
+  postgres-dev:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: qazlink_dev
+      POSTGRES_USER: qazlink
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_PASSWORD:-devpass}
+    ports: ["5433:5432"]
+    volumes:
+      - pg_dev_data:/var/lib/postgresql/data
+      - ../db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks: [qazlink-dev-net]
+
+  app-dev:
+    image: ghcr.io/letoxbekdauletcrack/qazlink:${IMAGE_TAG:-dev-latest}
+    ports: ["3001:3000"]
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      APP_ENV: dev
+      APP_VERSION: ${IMAGE_TAG:-dev-latest}
+      DATABASE_URL: postgres://qazlink:${POSTGRES_DEV_PASSWORD:-devpass}@postgres-dev:5432/qazlink_dev
+      OTEL_SERVICE_NAME: qazlink
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET}
+    depends_on: [postgres-dev]
+    networks: [qazlink-dev-net, qazlink-obs-net]
+
+volumes:
+  pg_dev_data:
+
+networks:
+  qazlink-dev-net:
+  qazlink-obs-net:
+    external: true
