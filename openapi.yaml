@@ -1,42 +1,308 @@
 openapi: 3.1.0
-info: { title: QazLink API, version: 0.1.0 }
-servers: [{ url: https://api.example.kz }]
+info:
+  title: QazLink API
+  version: 0.2.0
+  description: Link-in-bio, digital checkout, lead capture, and UTM analytics for Kazakhstan creators.
+servers:
+  - url: https://api.qazlink.kz
+    description: Production API
+  - url: https://dev.qazlink.kz
+    description: Autonomous Dev/Staging API
 paths:
+  /health:
+    get:
+      summary: Kubernetes liveness/readiness probe (never a load-test target)
+      responses:
+        "200":
+          description: Healthy
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint tagged with environment and version
+      responses:
+        "200":
+          description: Prometheus text exposition
+  /api/auth/register:
+    post:
+      summary: Register a new creator account and issue bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthIn" }
+      responses:
+        "201": { description: Registered }
+        "400": { description: Invalid }
+        "409": { description: Email taken }
+  /api/auth/login:
+    post:
+      summary: Sign in creator account and issue bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthIn" }
+      responses:
+        "200": { description: Authenticated }
+        "400": { description: Invalid }
+        "401": { description: Invalid credentials }
+  /api/pages:
+    get:
+      summary: List public creator pages
+      responses:
+        "200": { description: Page summaries }
+    post:
+      summary: Create a creator page
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PageIn" }
+      responses:
+        "201": { description: Created }
+        "400": { description: Invalid }
+        "401": { description: Unauthorized }
+        "409": { description: Slug taken }
   /api/p/{slug}:
     get:
-      summary: Public creator page (cached)
+      summary: Public creator page JSON (cached)
       parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
       responses:
-        "200": { description: Page, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
         "404": { description: Not found }
-  /api/pages:
-    post:
-      summary: Create a page
-      security: [{ bearer: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PageIn" } } } }
-      responses: { "201": { description: Created }, "400": { description: Invalid }, "401": { description: Unauthorized }, "409": { description: Slug taken } }
-  /api/pages/{slug}/links:
-    post:
-      summary: Add a link
+  /api/pages/{slug}:
+    patch:
+      summary: Update creator page metadata (title, bio, locale, theme)
       security: [{ bearer: [] }]
       parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LinkIn" } } } }
-      responses: { "201": { description: Created }, "400": { description: Invalid }, "401": { description: Unauthorized }, "404": { description: Not found } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PagePatch" }
+      responses:
+        "200": { description: Updated }
+        "400": { description: Invalid }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /api/pages/{slug}/links:
+    post:
+      summary: Add a link or digital product
+      security: [{ bearer: [] }]
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkIn" }
+      responses:
+        "201": { description: Created }
+        "400": { description: Invalid }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /api/pages/{slug}/links/{linkId}:
+    delete:
+      summary: Delete a link from a creator page
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+        - { name: linkId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Deleted }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /api/pages/{slug}/analytics:
+    get:
+      summary: Creator click attribution, lead count, and KZT payment revenue
+      security: [{ bearer: [] }]
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Analytics summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PageAnalytics" }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /api/pages/{slug}/leads:
+    post:
+      summary: Capture buyer or follower lead on a public creator page
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeadIn" }
+      responses:
+        "201": { description: Captured }
+        "400": { description: Invalid }
+        "404": { description: Not found }
+  /api/intent:
+    post:
+      summary: Record high-intent early-access / pricing CTA conversion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntentIn" }
+      responses:
+        "201": { description: Recorded }
+        "400": { description: Invalid }
+  /api/ai/bio:
+    post:
+      summary: Generate localized KZ/RU/EN creator bio via Gemini API
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BioIn" }
+      responses:
+        "200": { description: Bio generated }
+        "400": { description: Invalid }
+        "401": { description: Unauthorized }
+  /api/checkout:
+    post:
+      summary: Create Kaspi/Card checkout session for a digital product link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CheckoutIn" }
+      responses:
+        "201": { description: Checkout session created }
+        "400": { description: Invalid }
+        "404": { description: Not found }
   /r/{id}:
     get:
       summary: Tracked redirect (click attribution via utm_source)
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: utm_source, in: query, schema: { type: string } }]
-      responses: { "302": { description: Redirect }, "404": { description: Not found } }
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: utm_source, in: query, schema: { type: string } }
+      responses:
+        "302": { description: Redirect }
+        "404": { description: Not found }
   /webhooks/payments:
     post:
       summary: Payment webhook (HMAC-SHA256 in x-signature, idempotent by event id)
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
-      responses: { "201": { description: Recorded }, "200": { description: Duplicate }, "401": { description: Bad signature } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Payment" }
+      responses:
+        "201": { description: Recorded }
+        "200": { description: Duplicate }
+        "400": { description: Invalid }
+        "401": { description: Bad signature }
+  /api/integrations/telegram/webhook:
+    post:
+      summary: Telegram Bot webhook for phone text/voice-to-orchestrator commands
+      responses:
+        "202": { description: Accepted }
+        "400": { description: Unsupported update }
+        "401": { description: Unauthorized }
 components:
-  securitySchemes: { bearer: { type: http, scheme: bearer } }
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
   schemas:
-    PageIn: { type: object, required: [slug, title], properties: { slug: { type: string, pattern: "^[a-z0-9-]{3,30}$" }, title: { type: string } } }
-    LinkIn: { type: object, required: [label, url], properties: { label: { type: string }, url: { type: string, format: uri } } }
-    Link: { type: object, properties: { id: { type: string }, label: { type: string }, url: { type: string }, clicks: { type: integer } } }
-    Page: { type: object, properties: { slug: { type: string }, title: { type: string }, links: { type: array, items: { $ref: "#/components/schemas/Link" } } } }
-    Payment: { type: object, required: [id, link_id, amount], properties: { id: { type: string }, link_id: { type: string, format: uuid }, amount: { type: integer } } }
+    AuthIn:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 6 }
+    PageIn:
+      type: object
+      required: [slug, title]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9-]{3,30}$" }
+        title: { type: string }
+        bio: { type: string }
+        locale: { type: string, enum: [kz, ru, en] }
+        theme: { type: string, enum: [steppe, almaty, astana] }
+    PagePatch:
+      type: object
+      properties:
+        title: { type: string }
+        bio: { type: string }
+        locale: { type: string, enum: [kz, ru, en] }
+        theme: { type: string, enum: [steppe, almaty, astana] }
+    LinkIn:
+      type: object
+      required: [label, url]
+      properties:
+        label: { type: string }
+        url: { type: string, format: uri }
+        kind: { type: string, enum: [link, product] }
+        price_kzt: { type: integer, minimum: 0 }
+    Link:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        url: { type: string }
+        kind: { type: string, enum: [link, product] }
+        price_kzt: { type: integer }
+        clicks: { type: integer }
+    Page:
+      type: object
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        bio: { type: string }
+        locale: { type: string }
+        theme: { type: string }
+        links: { type: array, items: { $ref: "#/components/schemas/Link" } }
+    PageAnalytics:
+      type: object
+      properties:
+        slug: { type: string }
+        totalClicks: { type: integer }
+        byUtm: { type: object, additionalProperties: { type: integer } }
+        totalLeads: { type: integer }
+        totalRevenueKzt: { type: integer }
+        paymentCount: { type: integer }
+        links: { type: array, items: { $ref: "#/components/schemas/Link" } }
+    LeadIn:
+      type: object
+      required: [contact]
+      properties:
+        contact: { type: string }
+        channel: { type: string, enum: [email, telegram, whatsapp] }
+    IntentIn:
+      type: object
+      required: [plan, contact]
+      properties:
+        plan: { type: string }
+        contact: { type: string }
+        source: { type: string }
+    BioIn:
+      type: object
+      required: [name, niche]
+      properties:
+        name: { type: string }
+        niche: { type: string }
+        locale: { type: string, enum: [kz, ru, en] }
+    CheckoutIn:
+      type: object
+      required: [slug, linkId, amount]
+      properties:
+        slug: { type: string }
+        linkId: { type: string, format: uuid }
+        amount: { type: integer, minimum: 1 }
+        provider: { type: string, enum: [kaspi, card] }
+    Payment:
+      type: object
+      required: [id, link_id, amount]
+      properties:
+        id: { type: string }
+        link_id: { type: string, format: uuid }
+        amount: { type: integer }
+        provider: { type: string, enum: [kaspi, card] }
