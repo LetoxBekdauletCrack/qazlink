@@ -1,0 +1,85 @@
+name: ai-oncall-responder
+
+on:
+  repository_dispatch:
+    types: [prod-alert]
+  workflow_dispatch:
+    inputs:
+      alert_name:
+        description: "Alert name (e.g., HighErrorRate, HighLatencyP95)"
+        required: true
+        type: string
+      environment:
+        description: "Target environment"
+        required: true
+        default: "prod"
+        type: string
+      summary:
+        description: "Alert summary"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+      - name: Collect read-only Git & optional Prometheus/Gemini diagnostics
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALERT_NAME: ${{ github.event.client_payload.alert_name || inputs.alert_name }}
+          ALERT_ENV: ${{ github.event.client_payload.environment || inputs.environment }}
+          ALERT_SUMMARY: ${{ github.event.client_payload.summary || inputs.summary }}
+          OBS_PROMETHEUS_URL: ${{ secrets.OBS_PROMETHEUS_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          RECENT_COMMITS=$(git log -n 5 --oneline)
+          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "initial commit")
+          PROM_METRIC="No OBS_PROMETHEUS_URL secret configured; skipped live metric query."
+          if [ -n "${OBS_PROMETHEUS_URL:-}" ]; then
+            PROM_METRIC=$(curl -sfG "${OBS_PROMETHEUS_URL}/api/v1/query" --data-urlencode "query=up" | head -c 500 || echo "Prometheus unreachable")
+          fi
+
+          AI_NOTE="GEMINI_API_KEY not set; attached raw read-only evidence packet."
+          if [ -n "${GEMINI_API_KEY:-}" ]; then
+            PROMPT=$(jq -n --arg a "$ALERT_NAME" --arg e "$ALERT_ENV" --arg s "$ALERT_SUMMARY" --arg c "$RECENT_COMMITS" --arg p "$PROM_METRIC" \
+              '{contents:[{parts:[{text:("You are a strictly read-only SRE responder. Alert: "+$a+" env="+$e+" summary="+$s+". Recent commits:\n"+$c+"\nPrometheus:\n"+$p+"\nGive suspected root cause, affected component, and safe rollback/verification steps.")}]}]}')
+            AI_NOTE=$(curl -sf -X POST "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}" \
+              -H "Content-Type: application/json" -d "$PROMPT" | jq -r '.candidates[0].content.parts[0].text // "Gemini returned empty response"')
+          fi
+
+          {
+            echo "## Automated Read-Only On-Call Diagnostic Packet"
+            echo "- **Alert:** ${ALERT_NAME}"
+            echo "- **Environment:** ${ALERT_ENV}"
+            echo "- **Summary:** ${ALERT_SUMMARY}"
+            echo ""
+            echo "### Recent Commits"
+            echo '```'
+            echo "${RECENT_COMMITS}"
+            echo '```'
+            echo ""
+            echo "### Last Commit Changed Files"
+            echo '```'
+            echo "${CHANGED_FILES}"
+            echo '```'
+            echo ""
+            echo "### Prometheus Snapshot"
+            echo '```'
+            echo "${PROM_METRIC}"
+            echo '```'
+            echo ""
+            echo "### AI Diagnostic Summary"
+            echo "${AI_NOTE}"
+          } > /tmp/oncall-body.md
+
+          gh issue create \
+            --title "Incident [${ALERT_ENV}]: ${ALERT_NAME}" \
+            --label "bug,infra" \
+            --body-file /tmp/oncall-body.md

@@ -1,0 +1,53 @@
+name: promote-to-prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Source dev tag in GHCR (e.g., dev-e1a8f37 or 20261217-160000-e1a8f37)"
+        required: true
+        type: string
+      reason:
+        description: "Release / promotion justification"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull, verify, and promote container image to prod
+        run: |
+          IMAGE_LOWER=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          SRC_TAG="${{ inputs.image_tag }}"
+          PROD_TAG="prod-${SRC_TAG#dev-}"
+
+          docker pull "${IMAGE_LOWER}:${SRC_TAG}"
+
+          docker run -d --name qazlink-prod-verify -p 3000:3000 -e ADMIN_TOKEN=verify-token -e WEBHOOK_SECRET=verify-secret "${IMAGE_LOWER}:${SRC_TAG}"
+          trap 'docker rm -f qazlink-prod-verify || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:3000/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3000/health | grep -q '"ok":true'
+
+          docker tag "${IMAGE_LOWER}:${SRC_TAG}" "${IMAGE_LOWER}:${PROD_TAG}"
+          docker tag "${IMAGE_LOWER}:${SRC_TAG}" "${IMAGE_LOWER}:prod-latest"
+          docker push "${IMAGE_LOWER}:${PROD_TAG}"
+          docker push "${IMAGE_LOWER}:prod-latest"
+
+          echo "Promoted ${IMAGE_LOWER}:${SRC_TAG} -> ${IMAGE_LOWER}:${PROD_TAG} (reason: ${{ inputs.reason }})" >> "$GITHUB_STEP_SUMMARY"

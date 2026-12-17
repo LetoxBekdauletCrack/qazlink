@@ -1,19 +1,87 @@
 name: ci
-on: { pull_request: {}, push: { branches: [main] } }
-permissions: { contents: read }
+
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      - uses: gitleaks/gitleaks-action@v2
-        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-      - run: docker build -t qazlink:ci .
-      - uses: aquasecurity/trivy-action@0.28.0
-        with: { image-ref: "qazlink:ci", severity: CRITICAL, exit-code: "1" }
+      - run: npm run build
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+      - name: Build container image
+        run: docker build -t qazlink:ci .
+      - name: Scan container image (Trivy)
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: qazlink:ci
+          severity: CRITICAL
+          exit-code: "1"
+
+  publish-dev:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build, smoke-test, and push deterministic dev tags
+        run: |
+          IMAGE_LOWER=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          STAMP=$(date -u +%Y%m%d-%H%M%S)
+          DEV_TAG="dev-${SHORT_SHA}"
+          BUILD_TAG="${STAMP}-${SHORT_SHA}"
+
+          docker build -t "${IMAGE_LOWER}:${DEV_TAG}" -t "${IMAGE_LOWER}:${BUILD_TAG}" -t "${IMAGE_LOWER}:dev-latest" .
+
+          # Real container smoke verification before pushing to registry
+          SMOKE_TOKEN=$(openssl rand -hex 16)
+          SMOKE_SECRET=$(openssl rand -hex 16)
+          docker run -d --name qazlink-smoke -p 3000:3000 -e "ADMIN_TOKEN=${SMOKE_TOKEN}" -e "WEBHOOK_SECRET=${SMOKE_SECRET}" "${IMAGE_LOWER}:${DEV_TAG}"
+          trap 'docker rm -f qazlink-smoke || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:3000/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:3000/health | grep -q '"ok":true'
+          curl -sf -X POST http://127.0.0.1:3000/api/pages \
+            -H "Authorization: Bearer ${SMOKE_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{"slug":"ci-smoke","title":"CI Smoke"}' | grep -q 'ci-smoke'
+          curl -sf http://127.0.0.1:3000/api/p/ci-smoke | grep -q 'CI Smoke'
+
+          docker push "${IMAGE_LOWER}:${DEV_TAG}"
+          docker push "${IMAGE_LOWER}:${BUILD_TAG}"
+          docker push "${IMAGE_LOWER}:dev-latest"
+          echo "Published ${IMAGE_LOWER}:${DEV_TAG} and ${IMAGE_LOWER}:${BUILD_TAG}" >> "$GITHUB_STEP_SUMMARY"
