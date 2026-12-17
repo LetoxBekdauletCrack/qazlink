@@ -1,0 +1,67 @@
+groups:
+  - name: qazlink-slo-alerts
+    rules:
+      - alert: QazLinkHighErrorRate
+        expr: |
+          (
+            sum by (environment, version) (rate(qazlink_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum by (environment, version) (rate(qazlink_http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+          service: qazlink
+          environment: "{{ $labels.environment }}"
+          deployed_version: "{{ $labels.version }}"
+          owner: sre-team@qazlink.kz
+        annotations:
+          summary: "QazLink 5xx error rate > 5% on {{ $labels.environment }} ({{ $labels.version }})"
+          description: "5xx ratio breached 5% for 1m on service=qazlink environment={{ $labels.environment }} version={{ $labels.version }}."
+          dashboard_url: "https://obs.qazlink.kz/d/qazlink-overview?var-environment={{ $labels.environment }}&var-version={{ $labels.version }}"
+
+      - alert: QazLinkHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, environment, version) (rate(qazlink_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: qazlink
+          environment: "{{ $labels.environment }}"
+          deployed_version: "{{ $labels.version }}"
+          owner: sre-team@qazlink.kz
+        annotations:
+          summary: "QazLink p95 latency > 500ms on {{ $labels.environment }} ({{ $labels.version }})"
+          description: "HTTP p95 exceeded 0.5s for 2m on service=qazlink environment={{ $labels.environment }} version={{ $labels.version }}."
+          dashboard_url: "https://obs.qazlink.kz/d/qazlink-overview?var-environment={{ $labels.environment }}&var-version={{ $labels.version }}"
+
+      - alert: QazLinkServiceDown
+        expr: up{job=~"qazlink-.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: qazlink
+          environment: "{{ $labels.environment }}"
+          deployed_version: "unknown"
+          owner: sre-team@qazlink.kz
+        annotations:
+          summary: "QazLink instance down in {{ $labels.environment }}"
+          description: "Prometheus cannot scrape /metrics for service=qazlink in {{ $labels.environment }}."
+          dashboard_url: "https://obs.qazlink.kz/d/qazlink-overview?var-environment={{ $labels.environment }}"
+
+      - alert: QazLinkExternalApiFailures
+        expr: sum by (environment, version, integration) (rate(qazlink_external_api_errors_total[5m])) > 0.1
+        for: 1m
+        labels:
+          severity: warning
+          service: qazlink
+          environment: "{{ $labels.environment }}"
+          deployed_version: "{{ $labels.version }}"
+          owner: sre-team@qazlink.kz
+        annotations:
+          summary: "External integration {{ $labels.integration }} failing on {{ $labels.environment }}"
+          description: "Elevated fallback/circuit-breaker trips for {{ $labels.integration }}."
+          dashboard_url: "https://obs.qazlink.kz/d/qazlink-overview?var-environment={{ $labels.environment }}&var-version={{ $labels.version }}"

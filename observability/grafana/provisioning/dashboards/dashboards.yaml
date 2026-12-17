@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: QazLink Dashboards
+    orgId: 1
+    folder: QazLink
+    type: file
+    disableDeletion: false
+    options:
+      path: /var/lib/grafana/dashboards

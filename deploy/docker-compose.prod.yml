@@ -1,0 +1,53 @@
+services:
+  postgres-prod:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: qazlink_prod
+      POSTGRES_USER: qazlink
+      POSTGRES_PASSWORD: ${POSTGRES_PROD_PASSWORD:?set POSTGRES_PROD_PASSWORD}
+    ports: ["5432:5432"]
+    volumes:
+      - pg_prod_data:/var/lib/postgresql/data
+      - ../db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    networks: [qazlink-prod-net]
+
+  pgbouncer-prod:
+    image: edoburu/pgbouncer:v1.23.1-p1
+    environment:
+      DATABASE_URL: postgres://qazlink:${POSTGRES_PROD_PASSWORD:?set POSTGRES_PROD_PASSWORD}@postgres-prod:5432/qazlink_prod
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 1000
+      DEFAULT_POOL_SIZE: 30
+    depends_on: [postgres-prod]
+    networks: [qazlink-prod-net]
+
+  app-prod:
+    image: ghcr.io/letoxbekdauletcrack/qazlink:${IMAGE_TAG:-prod-latest}
+    ports: ["3000:3000"]
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      APP_ENV: production
+      APP_VERSION: ${IMAGE_TAG:-prod-latest}
+      DATABASE_URL: postgres://qazlink:${POSTGRES_PROD_PASSWORD:?set POSTGRES_PROD_PASSWORD}@pgbouncer-prod:5432/qazlink_prod
+      PG_POOL_MAX: 25
+      OTEL_SERVICE_NAME: qazlink
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    depends_on: [pgbouncer-prod]
+    networks: [qazlink-prod-net, qazlink-obs-net]
+
+volumes:
+  pg_prod_data:
+
+networks:
+  qazlink-prod-net:
+  qazlink-obs-net:
+    external: true

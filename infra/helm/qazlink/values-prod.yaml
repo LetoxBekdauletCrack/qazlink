@@ -1,0 +1,11 @@
+environment: production
+replicaCount: 2
+image:
+  tag: prod-latest
+ingress:
+  host: qazlink.kz
+  apiHost: api.qazlink.kz
+  tlsSecretName: qazlink-prod-tls
+hpa:
+  minReplicas: 2
+  maxReplicas: 10

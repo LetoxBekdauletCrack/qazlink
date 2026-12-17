@@ -1,0 +1,11 @@
+environment: dev
+replicaCount: 1
+image:
+  tag: dev-latest
+ingress:
+  host: dev.qazlink.kz
+  apiHost: dev.qazlink.kz
+  tlsSecretName: qazlink-dev-tls
+hpa:
+  minReplicas: 1
+  maxReplicas: 3
