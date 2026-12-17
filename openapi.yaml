@@ -1,0 +1,42 @@
+openapi: 3.1.0
+info: { title: QazLink API, version: 0.1.0 }
+servers: [{ url: https://api.example.kz }]
+paths:
+  /api/p/{slug}:
+    get:
+      summary: Public creator page (cached)
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Page, content: { application/json: { schema: { $ref: "#/components/schemas/Page" } } } }
+        "404": { description: Not found }
+  /api/pages:
+    post:
+      summary: Create a page
+      security: [{ bearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PageIn" } } } }
+      responses: { "201": { description: Created }, "400": { description: Invalid }, "401": { description: Unauthorized }, "409": { description: Slug taken } }
+  /api/pages/{slug}/links:
+    post:
+      summary: Add a link
+      security: [{ bearer: [] }]
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LinkIn" } } } }
+      responses: { "201": { description: Created }, "400": { description: Invalid }, "401": { description: Unauthorized }, "404": { description: Not found } }
+  /r/{id}:
+    get:
+      summary: Tracked redirect (click attribution via utm_source)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: utm_source, in: query, schema: { type: string } }]
+      responses: { "302": { description: Redirect }, "404": { description: Not found } }
+  /webhooks/payments:
+    post:
+      summary: Payment webhook (HMAC-SHA256 in x-signature, idempotent by event id)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+      responses: { "201": { description: Recorded }, "200": { description: Duplicate }, "401": { description: Bad signature } }
+components:
+  securitySchemes: { bearer: { type: http, scheme: bearer } }
+  schemas:
+    PageIn: { type: object, required: [slug, title], properties: { slug: { type: string, pattern: "^[a-z0-9-]{3,30}$" }, title: { type: string } } }
+    LinkIn: { type: object, required: [label, url], properties: { label: { type: string }, url: { type: string, format: uri } } }
+    Link: { type: object, properties: { id: { type: string }, label: { type: string }, url: { type: string }, clicks: { type: integer } } }
+    Page: { type: object, properties: { slug: { type: string }, title: { type: string }, links: { type: array, items: { $ref: "#/components/schemas/Link" } } } }
+    Payment: { type: object, required: [id, link_id, amount], properties: { id: { type: string }, link_id: { type: string, format: uuid }, amount: { type: integer } } }
