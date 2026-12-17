@@ -10,6 +10,7 @@ import { createTelemetry, withSpan, type TelemetryHandle } from "./telemetry.js"
 import { generateCreatorBio } from "./integrations/gemini.js";
 import { parseTelegramUpdate, sendTelegramMessage } from "./integrations/telegram.js";
 import { createCheckoutSession, verifyWebhookSignature } from "./integrations/payments.js";
+import { runOrchestratorGraph } from "./orchestrator/graph.js";
 import { renderLanding, renderPublicPage, renderStudio } from "./views.js";
 
 const SlugParam = z.string().regex(/^[a-z0-9-]{3,30}$/);
@@ -348,8 +349,19 @@ export function build(store: Store, env = process.env, telemetry?: TelemetryHand
     }
     const command = parseTelegramUpdate(req.body);
     if (!command) return reply.code(400).send({ error: "unsupported_update" });
-    metrics.emitLog("info", "telegram_command_received", { kind: command.kind, username: command.username });
-    return reply.code(202).send({ accepted: true, command });
+    const run = await runOrchestratorGraph({
+      issueNumber: 6,
+      source: command.kind === "voice" ? "telegram-voice" : "telegram-text",
+      requester: command.username,
+      requestText: command.text || `Voice command (${command.voiceFileId})`,
+    });
+    metrics.emitLog("info", "telegram_command_received", {
+      kind: command.kind,
+      username: command.username,
+      runId: run.runId,
+      finalState: run.finalState,
+    });
+    return reply.code(202).send({ accepted: true, command, run });
   });
 
   return app;
